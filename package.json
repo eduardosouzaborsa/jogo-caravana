@@ -1,0 +1,21 @@
+{
+  "name": "forge-and-forward",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Forge & Forward - co-op 3D survival / escort MVP (Three.js + Rapier + ws)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,client -c yellow,cyan \"npm run dev -w @forge/server\" \"npm run dev -w @forge/client\"",
+    "build": "npm run build -w @forge/client",
+    "typecheck": "tsc --noEmit -p packages/shared && tsc --noEmit -p apps/server && tsc --noEmit -p apps/client",
+    "start:server": "npm run start -w @forge/server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.0.1",
+    "puppeteer-core": "^25.14.0",
+    "typescript": "^5.6.3"
+  }
+}

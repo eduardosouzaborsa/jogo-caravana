@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Forge &amp; Forward</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=MedievalSharp&display=swap" rel="stylesheet" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpolygon points='50,10 85,25 75,80 50,95 25,80 15,25' fill='%23a8683a' stroke='%235b3519' stroke-width='6'/%3E%3Cpath d='M50 20 L50 85 M30 45 L70 45' stroke='%23f6e7c6' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <div id="hud">
+      <div class="panel stats">
+        <div class="title">Forge &amp; Forward</div>
+        <div class="row"><span class="lbl">Carroça</span><div class="bar"><div id="cartBar" class="fill hp"></div><span id="cartTxt"></span></div></div>
+        <div class="row"><span class="lbl">Lâmina</span><div class="bar"><div id="weaponBar" class="fill dur"></div><span id="weaponTxt"></span></div></div>
+        <div class="row"><span class="lbl">Herói</span><div class="bar"><div id="selfBar" class="fill self"></div></div></div>
+        <div class="row"><span class="lbl">Metal</span><span id="metal" class="metal">0</span><span class="lbl rack">Suporte <b id="rack">0</b></span></div>
+        <div class="row"><span class="lbl">Estrada</span><div class="bar"><div id="distBar" class="fill dist"></div><span id="distTxt"></span></div></div>
+        <div class="row record-row"><span class="lbl">Recorde</span><span id="recordTxt" class="record-val">0 m</span></div>
+      </div>
+
+      <div class="panel topright">
+        <div class="top-btns">
+          <button id="menuBtn" title="Menu e Opções">Opções</button>
+          <button id="muteBtn" title="Alternar Efeitos Sonoros">Som: Sim</button>
+          <button id="copyLink" title="Copiar Link de Convite">Convidar</button>
+        </div>
+        <div id="roomInfo"></div>
+        <div id="conn">conectando…</div>
+      </div>
+
+      <div id="toasts"></div>
+      <div id="prompt"></div>
+
+      <!-- Menu Inicial / Opções e Convite (Estilo dos painéis do jogo, sem emojis) -->
+      <div id="startMenu">
+        <div class="panel menu-card">
+          <div class="menu-header">
+            <h1 class="menu-title">Forge &amp; Forward</h1>
+            <p id="menuSubtitle" class="menu-subtitle">Sobrevivência &amp; Escolta em Cooperativo 3D</p>
+          </div>
+
+          <div class="menu-body">
+            <!-- Nome do jogador -->
+            <div class="menu-field">
+              <label for="playerNameInput">Seu Nome de Herói</label>
+              <input type="text" id="playerNameInput" maxlength="16" placeholder="Herói" autocomplete="off" />
+            </div>
+
+            <!-- Seção de Convite / Sala -->
+            <div class="menu-section">
+              <div class="section-title">Convidar Amigos (Até 4 jogadores)</div>
+              <div class="invite-row">
+                <span id="menuRoomBadge" class="room-badge">#room-xxxx</span>
+                <button id="menuCopyLink" type="button" class="btn-action">Copiar Link</button>
+                <button id="menuNewRoom" type="button" class="btn-subtle" title="Criar nova sala aleatória">Nova Sala</button>
+              </div>
+              <p class="invite-note">Envie o link para amigos jogarem juntos na mesma caravana!</p>
+            </div>
+
+            <!-- Opções do Jogo -->
+            <div class="menu-section">
+              <div class="section-title">Opções de Jogo</div>
+              <div class="options-grid">
+                <div class="opt-row">
+                  <label for="sensSlider">Sensibilidade do Mouse</label>
+                  <div class="opt-control">
+                    <input type="range" id="sensSlider" min="0.4" max="2.5" step="0.1" value="1.0" />
+                    <span id="sensVal" class="val-badge">1.0x</span>
+                  </div>
+                </div>
+                <div class="opt-row">
+                  <label for="fovSlider">Campo de Visão (FOV)</label>
+                  <div class="opt-control">
+                    <input type="range" id="fovSlider" min="45" max="75" step="1" value="50" />
+                    <span id="fovVal" class="val-badge">50°</span>
+                  </div>
+                </div>
+                <div class="opt-row opt-checkbox">
+                  <label>
+                    <input type="checkbox" id="invertYCheck" />
+                    Inverter Eixo Y do Mouse
+                  </label>
+                </div>
+                <div class="opt-row opt-checkbox">
+                  <label>
+                    <input type="checkbox" id="soundCheck" checked />
+                    Efeitos Sonoros Ativados
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Guia de Controles -->
+            <div class="menu-controls">
+              <span class="ctrl-pill"><b>WASD</b> Mover</span>
+              <span class="ctrl-pill"><b>Shift</b> Correr</span>
+              <span class="ctrl-pill"><b>Espaço</b> Pular</span>
+              <span class="ctrl-pill"><b>Mouse</b> Olhar</span>
+              <span class="ctrl-pill"><b>Clique / F</b> Atacar</span>
+              <span class="ctrl-pill"><b>E</b> Bigorna / Suporte</span>
+            </div>
+          </div>
+
+          <div class="menu-footer">
+            <button id="btnPlay" class="btn-play" type="button">JOGAR AGORA</button>
+            <button id="btnRestart" class="btn-restart hidden" type="button">Recomeçar Partida</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="forge" class="panel hidden">
+        <div id="forgeMenu">
+          <h2>Bigorna da Caravana</h2>
+          <button data-item="sword">[1] Forjar Espada <small>(3 metais)</small></button>
+          <button data-item="repair">[2] Reparar Carroça <small>(2 metais)</small></button>
+          <button id="forgeCancelBtn" type="button" class="btn-subtle">Sair da Bigorna (Esc)</button>
+        </div>
+        <div id="forgeGame" class="hidden">
+          <h2 id="forgeTitle"></h2>
+          <div id="forgeBar"><div id="forgeZone"></div><div id="forgeMarker"></div></div>
+          <p>Clique ou pressione <b>Espaço</b> na zona brilhante — <span id="forgeHits"></span></p>
+          <button id="forgeGameCancelBtn" type="button" class="btn-subtle" style="margin-top: 8px;">Cancelar (Esc)</button>
+        </div>
+      </div>
+
+      <div id="overlay" class="hidden">
+        <div class="panel">
+          <h1 id="overlayTitle"></h1>
+          <p id="overlayText"></p>
+          <button id="restart">Jogar Novamente</button>
+        </div>
+      </div>
+
+      <div id="pauseNotice" class="panel hidden">
+        <div class="pause-title">JOGO PAUSADO</div>
+        <div id="pauseAuthor" class="pause-sub"></div>
+      </div>
+
+      <div id="crosshair" class="hidden">+</div>
+      <div id="lockNotice" class="hidden">Clique na tela para mirar (Primeira Pessoa)</div>
+
+      <div id="help" class="panel">
+        <b>Mouse</b> olhar · <b>WASD</b> mover · <b>Shift</b> correr · <b>Espaço</b> pular · <b>Clique/F</b> atacar · <b>E</b> bigorna / suporte
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

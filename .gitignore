@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.log
+.vite/
+
+# Diagnostic test outputs
+diag-*.png
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
