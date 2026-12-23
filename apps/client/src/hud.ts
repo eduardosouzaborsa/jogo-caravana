@@ -14,6 +14,18 @@ export interface GameOptions {
 export class Hud {
   private lastCartHp = CART_MAX_HP;
   private onPauseCallback?: (paused: boolean) => void;
+  private onUiSound?: () => void;
+  private isInGameMenu = false;
+  private activeTab: 'expedition' | 'caravan' | 'options' = 'expedition';
+  private syncSoundToggle?: (on: boolean) => void;
+  private lastStats = {
+    cartHp: CART_MAX_HP,
+    metal: 0,
+    rack: 0,
+    weaponDur: WEAPON_MAX_DURABILITY,
+    selfHp: 100,
+    cartZ: 0,
+  };
 
   constructor() {
     const savedRecord = localStorage.getItem('forge-record') || '0';
@@ -26,24 +38,97 @@ export class Hud {
     return !!m && !m.classList.contains('hidden');
   }
 
+  private renderPauseStats(): void {
+    const s = this.lastStats;
+    const savedRecord = Math.max(
+      Math.floor(s.cartZ),
+      parseInt(localStorage.getItem('forge-record') || '0', 10),
+    );
+    const setTxt = (id: string, val: string) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = val;
+    };
+    setTxt('pauseDist', `${Math.floor(s.cartZ)} m`);
+    setTxt('pauseRecord', `${savedRecord} m`);
+    setTxt('pauseHeroHp', `${Math.max(0, Math.ceil(s.selfHp))} / 100`);
+    setTxt('pauseCartHp', `${Math.max(0, Math.ceil(s.cartHp))}%`);
+    setTxt('pauseWeaponDur', `${Math.max(0, s.weaponDur)} / ${WEAPON_MAX_DURABILITY}`);
+    setTxt('pauseMetal', String(s.metal));
+    setTxt('pauseRack', String(s.rack));
+  }
+
+  private setPauseTab(tab: 'expedition' | 'caravan' | 'options', playSound = false): void {
+    this.activeTab = tab;
+    const map: Array<['expedition' | 'caravan' | 'options', string, string]> = [
+      ['expedition', 'tabBtnExpedition', 'tabExpedition'],
+      ['caravan', 'tabBtnCaravan', 'tabCaravan'],
+      ['options', 'tabBtnOptions', 'tabOptions'],
+    ];
+    for (const [key, btnId, paneId] of map) {
+      document.getElementById(btnId)?.classList.toggle('active', key === tab);
+      const pane = document.getElementById(paneId);
+      if (!pane) continue;
+      const show = key === tab;
+      pane.classList.toggle('hidden', !show);
+      if (show) {
+        pane.classList.remove('tab-enter');
+        void pane.offsetWidth;
+        pane.classList.add('tab-enter');
+      }
+    }
+    if (playSound) this.onUiSound?.();
+  }
+
+  cyclePauseTab(dir: -1 | 1): void {
+    const shell = $('pauseShell');
+    if (!shell || shell.classList.contains('hidden')) return;
+    const order: Array<'expedition' | 'caravan' | 'options'> = this.isInGameMenu
+      ? ['expedition', 'caravan', 'options']
+      : ['caravan', 'options'];
+    const cur = order.indexOf(this.activeTab);
+    const next = order[(Math.max(0, cur) + dir + order.length) % order.length];
+    this.setPauseTab(next, true);
+  }
+
+  handleMenuBack(): boolean {
+    const shell = $('pauseShell');
+    if (!this.isInGameMenu && shell && !shell.classList.contains('hidden')) {
+      shell.classList.add('hidden');
+      $('menuMain')?.classList.remove('hidden');
+      this.onUiSound?.();
+      return true;
+    }
+    return false;
+  }
+
   showMenu(isPlaying: boolean): void {
     const m = $('startMenu');
     if (!m) return;
     m.classList.remove('hidden');
-    const btnPlay = $('btnPlay');
-    if (btnPlay) {
-      btnPlay.textContent = isPlaying ? 'CONTINUAR JOGO' : 'JOGAR AGORA';
+    this.isInGameMenu = isPlaying;
+
+    const mainEl = $('menuMain');
+    const shellEl = $('pauseShell');
+    const tabExpBtn = $('tabBtnExpedition');
+    const hintEl = $('pauseControlsHint');
+    const backEl = $('pauseBackBtn');
+
+    if (isPlaying) {
+      mainEl?.classList.add('hidden');
+      shellEl?.classList.remove('hidden');
+      tabExpBtn?.classList.remove('hidden');
+      hintEl?.classList.remove('hidden');
+      backEl?.classList.add('hidden');
+      this.renderPauseStats();
+      this.setPauseTab('expedition', false);
+    } else {
+      mainEl?.classList.remove('hidden');
+      shellEl?.classList.add('hidden');
+      tabExpBtn?.classList.add('hidden');
+      hintEl?.classList.add('hidden');
+      backEl?.classList.remove('hidden');
     }
-    const btnRestart = $('btnRestart');
-    if (btnRestart) {
-      btnRestart.classList.toggle('hidden', !isPlaying);
-    }
-    const sub = $('menuSubtitle');
-    if (sub) {
-      sub.textContent = isPlaying
-        ? 'Partida em andamento · Ajuste as opções ou convide amigos'
-        : 'Sobrevivência & Escolta em Cooperativo 3D';
-    }
+
     if (document.pointerLockElement) {
       document.exitPointerLock();
     }
@@ -60,6 +145,7 @@ export class Hud {
   hideMenu(): void {
     const m = $('startMenu');
     if (m) m.classList.add('hidden');
+    $('pauseShell')?.classList.add('hidden');
     this.onPauseCallback?.(false);
   }
 
@@ -84,92 +170,145 @@ export class Hud {
     onOptionsChange: (opts: GameOptions) => void,
     onRestartMatch?: () => void,
     onPauseToggle?: (paused: boolean) => void,
+    onUiSound?: () => void,
   ): void {
     this.onPauseCallback = onPauseToggle;
+    this.onUiSound = onUiSound;
+
+    const opts: GameOptions = { ...initialOptions };
 
     // Room badge
     const badge = $('menuRoomBadge');
     if (badge) badge.textContent = `#${roomId}`;
 
     // Player name
-    const nameInput = $('playerNameInput') as HTMLInputElement;
-    if (nameInput) nameInput.value = initialOptions.name;
+    const nameInput = $('playerNameInput') as HTMLInputElement | null;
+    if (nameInput) nameInput.value = opts.name;
 
-    // Sens slider
-    const sensInput = $('sensSlider') as HTMLInputElement;
+    // Navigation between title screen and horizontal N64 tabbed pause shell
+    const openTitleSubTab = (tab: 'caravan' | 'options') => {
+      $('menuMain')?.classList.add('hidden');
+      $('pauseShell')?.classList.remove('hidden');
+      $('tabBtnExpedition')?.classList.add('hidden');
+      $('pauseControlsHint')?.classList.add('hidden');
+      $('pauseBackBtn')?.classList.remove('hidden');
+      this.setPauseTab(tab, true);
+    };
+
+    $('btnOpenCaravan')?.addEventListener('click', () => openTitleSubTab('caravan'));
+    $('btnOpenOptions')?.addEventListener('click', () => openTitleSubTab('options'));
+    $('pauseBackBtn')?.addEventListener('click', () => this.handleMenuBack());
+
+    document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.tab as 'expedition' | 'caravan' | 'options' | undefined;
+        if (tab && (tab !== 'expedition' || this.isInGameMenu)) {
+          this.setPauseTab(tab, true);
+        }
+      });
+    });
+
+    // Direct dry console-style steppers (no glowing block widgets)
+    const SENS_MIN = 0.4;
+    const SENS_MAX = 2.5;
+    const FOV_MIN = 45;
+    const FOV_MAX = 75;
+
     const sensVal = $('sensVal');
-    if (sensInput) {
-      sensInput.value = String(initialOptions.mouseSens);
-      if (sensVal) sensVal.textContent = `${initialOptions.mouseSens.toFixed(1)}x`;
-    }
-
-    // FOV slider
-    const fovInput = $('fovSlider') as HTMLInputElement;
     const fovVal = $('fovVal');
-    if (fovInput) {
-      fovInput.value = String(initialOptions.fov);
-      if (fovVal) fovVal.textContent = `${initialOptions.fov}°`;
-    }
+    const invertYToggle = $('invertYToggle');
+    const soundToggle = $('soundToggle');
 
-    // Invert Y checkbox
-    const invertYInput = $('invertYCheck') as HTMLInputElement;
-    if (invertYInput) invertYInput.checked = initialOptions.invertY;
+    const emitChange = () => {
+      opts.name = nameInput?.value.trim().slice(0, 16) || 'Herói';
+      renderOptions();
+      onOptionsChange({ ...opts });
+      this.onUiSound?.();
+    };
 
-    // Sound checkbox
-    const soundInput = $('soundCheck') as HTMLInputElement;
-    if (soundInput) soundInput.checked = initialOptions.sound;
+    const renderOptions = () => {
+      if (sensVal) sensVal.textContent = `${opts.mouseSens.toFixed(1)}x`;
+      if (fovVal) fovVal.textContent = `${opts.fov}°`;
 
-    const readOptions = (): GameOptions => ({
-      name: nameInput?.value.trim().slice(0, 16) || 'Herói',
-      mouseSens: parseFloat(sensInput?.value || '1.0'),
-      fov: parseInt(fovInput?.value || '50', 10),
-      invertY: !!invertYInput?.checked,
-      sound: !!soundInput?.checked,
+      if (invertYToggle) {
+        invertYToggle.textContent = opts.invertY ? '◀  Sim  ▶' : '◀  Não  ▶';
+        invertYToggle.classList.toggle('is-on', opts.invertY);
+      }
+      if (soundToggle) {
+        soundToggle.textContent = opts.sound ? '◀  Sim  ▶' : '◀  Não  ▶';
+        soundToggle.classList.toggle('is-on', opts.sound);
+      }
+    };
+
+    this.syncSoundToggle = (on: boolean) => {
+      opts.sound = on;
+      renderOptions();
+    };
+
+    renderOptions();
+
+    $('sensDec')?.addEventListener('click', () => {
+      opts.mouseSens = Math.max(SENS_MIN, Math.round((opts.mouseSens - 0.1) * 10) / 10);
+      emitChange();
+    });
+    $('sensInc')?.addEventListener('click', () => {
+      opts.mouseSens = Math.min(SENS_MAX, Math.round((opts.mouseSens + 0.1) * 10) / 10);
+      emitChange();
+    });
+    $('fovDec')?.addEventListener('click', () => {
+      opts.fov = Math.max(FOV_MIN, opts.fov - 2);
+      emitChange();
+    });
+    $('fovInc')?.addEventListener('click', () => {
+      opts.fov = Math.min(FOV_MAX, opts.fov + 2);
+      emitChange();
     });
 
-    sensInput?.addEventListener('input', () => {
-      if (sensVal) sensVal.textContent = `${parseFloat(sensInput.value).toFixed(1)}x`;
-      onOptionsChange(readOptions());
+    invertYToggle?.addEventListener('click', () => {
+      opts.invertY = !opts.invertY;
+      emitChange();
     });
-
-    fovInput?.addEventListener('input', () => {
-      if (fovVal) fovVal.textContent = `${fovInput.value}°`;
-      onOptionsChange(readOptions());
-    });
-
-    invertYInput?.addEventListener('change', () => {
-      onOptionsChange(readOptions());
-    });
-
-    soundInput?.addEventListener('change', () => {
-      onOptionsChange(readOptions());
+    soundToggle?.addEventListener('click', () => {
+      opts.sound = !opts.sound;
+      emitChange();
     });
 
     nameInput?.addEventListener('input', () => {
-      onOptionsChange(readOptions());
+      opts.name = nameInput.value.trim().slice(0, 16) || 'Herói';
+      onOptionsChange({ ...opts });
     });
 
-    const copyHandler = () => this.copyLinkToClipboard();
+    const copyHandler = () => {
+      this.onUiSound?.();
+      this.copyLinkToClipboard();
+    };
     $('menuCopyLink')?.addEventListener('click', copyHandler);
     $('copyLink')?.addEventListener('click', copyHandler);
 
     $('menuNewRoom')?.addEventListener('click', () => {
+      this.onUiSound?.();
       const newRoom = 'room-' + Math.random().toString(36).slice(2, 6);
       location.hash = '#' + newRoom;
       location.reload();
     });
 
-    $('btnPlay')?.addEventListener('click', () => {
-      onPlay(readOptions());
+    const resumeHandler = () => {
+      opts.name = nameInput?.value.trim().slice(0, 16) || 'Herói';
+      this.onUiSound?.();
+      onPlay({ ...opts });
       this.hideMenu();
-    });
+    };
+    $('btnPlay')?.addEventListener('click', resumeHandler);
+    $('btnResume')?.addEventListener('click', resumeHandler);
 
     $('btnRestart')?.addEventListener('click', () => {
+      this.onUiSound?.();
       onRestartMatch?.();
       this.hideMenu();
     });
 
     $('menuBtn')?.addEventListener('click', () => {
+      this.onUiSound?.();
       this.showMenu(true);
     });
   }
@@ -204,17 +343,19 @@ export class Hud {
     const btn = $('muteBtn');
     btn?.addEventListener('click', () => {
       const isMuted = cb();
-      btn.textContent = isMuted ? 'Som: Não' : 'Som: Sim';
-      const soundCheck = $('soundCheck') as HTMLInputElement | null;
-      if (soundCheck) soundCheck.checked = !isMuted;
+      btn.classList.toggle('is-muted', isMuted);
+      btn.title = isMuted ? 'Ativar Efeitos Sonoros' : 'Silenciar Efeitos Sonoros';
+      this.syncSoundToggle?.(!isMuted);
     });
   }
 
   setMuted(isMuted: boolean): void {
     const btn = $('muteBtn');
-    if (btn) btn.textContent = isMuted ? 'Som: Não' : 'Som: Sim';
-    const soundCheck = $('soundCheck') as HTMLInputElement | null;
-    if (soundCheck) soundCheck.checked = !isMuted;
+    if (btn) {
+      btn.classList.toggle('is-muted', isMuted);
+      btn.title = isMuted ? 'Ativar Efeitos Sonoros' : 'Silenciar Efeitos Sonoros';
+    }
+    this.syncSoundToggle?.(!isMuted);
   }
 
   setRoom(roomId: string, players: number): void {
@@ -230,18 +371,29 @@ export class Hud {
   }
 
   update(s: { cartHp: number; metal: number; rack: number; weaponDur: number; selfHp: number; cartZ: number }): void {
+    this.lastStats = s;
     const pct = (v: number, max: number) => `${Math.max(0, Math.min(100, (v / max) * 100))}%`;
     $('cartBar').style.width = pct(s.cartHp, CART_MAX_HP);
     $('cartTxt').textContent = `${Math.ceil(s.cartHp)}%`;
     $('weaponBar').style.width = pct(s.weaponDur, WEAPON_MAX_DURABILITY);
-    $('weaponTxt').textContent = s.weaponDur > 0 ? `${s.weaponDur}` : 'quebrada!';
+    $('weaponTxt').textContent = s.weaponDur > 0 ? `${s.weaponDur}` : '!';
+    const med = document.getElementById('weaponMedallion');
+    if (med) {
+      med.classList.toggle('low', s.weaponDur > 0 && s.weaponDur <= 5);
+      med.classList.toggle('broken', s.weaponDur <= 0);
+    }
     $('selfBar').style.width = pct(s.selfHp, 100);
+    const selfTxt = document.getElementById('selfTxt');
+    if (selfTxt) selfTxt.textContent = `${Math.max(0, Math.ceil(s.selfHp))}`;
     $('metal').textContent = String(s.metal);
     $('rack').textContent = String(s.rack);
 
     // Infinite mode: visual progression loops every 500m segment, text shows total meters
     const currentSegmentProgress = (s.cartZ % 500) / 500;
-    $('distBar').style.width = `${Math.round(currentSegmentProgress * 100)}%`;
+    const progressPct = `${Math.round(currentSegmentProgress * 100)}%`;
+    $('distBar').style.width = progressPct;
+    const distMarker = document.getElementById('distMarker');
+    if (distMarker) distMarker.style.left = progressPct;
     $('distTxt').textContent = `${Math.floor(s.cartZ)} m`;
 
     // High score / best distance record
@@ -258,8 +410,15 @@ export class Hud {
       bar.classList.remove('flash');
       void bar.offsetWidth;
       bar.classList.add('flash');
+      const row = document.getElementById('cartRow');
+      if (row) {
+        row.classList.remove('hurt-shake');
+        void row.offsetWidth;
+        row.classList.add('hurt-shake');
+      }
     }
     this.lastCartHp = s.cartHp;
+    if (this.isMenuOpen) this.renderPauseStats();
   }
 
   toast(msg: string): void {

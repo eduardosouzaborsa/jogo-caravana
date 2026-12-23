@@ -1,153 +1,280 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Forge &amp; Forward</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=MedievalSharp&display=swap" rel="stylesheet" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpolygon points='50,10 85,25 75,80 50,95 25,80 15,25' fill='%23a8683a' stroke='%235b3519' stroke-width='6'/%3E%3Cpath d='M50 20 L50 85 M30 45 L70 45' stroke='%23f6e7c6' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <link href="https://fonts.googleapis.com/css2?family=Alegreya:wght@600;700;800&display=swap" rel="stylesheet" />
+    <link rel="icon" href="/ui/icon3d_cart.png" type="image/png" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <canvas id="game"></canvas>
 
     <div id="hud">
-      <div class="panel stats">
-        <div class="title">Forge &amp; Forward</div>
-        <div class="row"><span class="lbl">Carroça</span><div class="bar"><div id="cartBar" class="fill hp"></div><span id="cartTxt"></span></div></div>
-        <div class="row"><span class="lbl">Lâmina</span><div class="bar"><div id="weaponBar" class="fill dur"></div><span id="weaponTxt"></span></div></div>
-        <div class="row"><span class="lbl">Herói</span><div class="bar"><div id="selfBar" class="fill self"></div></div></div>
-        <div class="row"><span class="lbl">Metal</span><span id="metal" class="metal">0</span><span class="lbl rack">Suporte <b id="rack">0</b></span></div>
-        <div class="row"><span class="lbl">Estrada</span><div class="bar"><div id="distBar" class="fill dist"></div><span id="distTxt"></span></div></div>
-        <div class="row record-row"><span class="lbl">Recorde</span><span id="recordTxt" class="record-val">0 m</span></div>
+      <!-- Top-Left: Real 3D Blender Icons + Clean Life Bars -->
+      <div id="hudVitals">
+        <div class="vital-row" title="Vida do Herói">
+          <img src="/ui/icon3d_heart.png" class="vital-icon hero-icon" width="40" height="40" alt="" aria-hidden="true" />
+          <div class="life-bar hero">
+            <div id="selfBar" class="fill self"></div>
+            <span id="selfTxt">100</span>
+          </div>
+        </div>
+        <div id="cartRow" class="vital-row" title="Integridade da Carroça">
+          <img src="/ui/icon3d_cart.png" class="vital-icon cart-icon" width="48" height="48" alt="" aria-hidden="true" />
+          <div class="life-bar cart">
+            <div id="cartBar" class="fill hp"></div>
+            <span id="cartTxt">100%</span>
+          </div>
+        </div>
       </div>
 
-      <div class="panel topright">
-        <div class="top-btns">
-          <button id="menuBtn" title="Menu e Opções">Opções</button>
-          <button id="muteBtn" title="Alternar Efeitos Sonoros">Som: Sim</button>
-          <button id="copyLink" title="Copiar Link de Convite">Convidar</button>
+      <!-- Top-Center: Minimal Trail Line with 3D Cart Marker -->
+      <div id="hudTrail">
+        <div class="trail-line">
+          <div id="distBar" class="fill dist"></div>
+          <div id="distMarker" title="Caravana">
+            <img src="/ui/icon3d_cart.png" width="38" height="38" alt="" aria-hidden="true" />
+          </div>
         </div>
-        <div id="roomInfo"></div>
-        <div id="conn">conectando…</div>
+        <div class="trail-meta">
+          <span id="distTxt">0 m</span>
+          <span class="trail-rec">Recorde <b id="recordTxt">0 m</b></span>
+        </div>
+      </div>
+
+      <!-- Top-Right: Discreet [Esc] & Sound Controls -->
+      <div id="hudActions">
+        <div class="top-btns">
+          <button id="menuBtn" class="esc-btn" type="button" title="Menu e Opções (Esc)" aria-label="Menu e Opções">Esc</button>
+          <button id="muteBtn" class="sound-btn" type="button" title="Alternar Efeitos Sonoros" aria-label="Alternar Efeitos Sonoros">
+            <img class="icon-sound-on" src="/ui/icon_sound_on.png" width="30" height="30" alt="" aria-hidden="true" />
+            <img class="icon-sound-off" src="/ui/icon_sound_off.png" width="30" height="30" alt="" aria-hidden="true" />
+          </button>
+        </div>
+        <span id="conn">conectando…</span>
+      </div>
+
+      <!-- Bottom-Right: Real 3D Item Icons & Clean Counters -->
+      <div id="hudActionCluster">
+        <div class="resource-strip">
+          <div class="res-item" title="Metal coletado">
+            <img src="/ui/icon3d_metal.png" width="40" height="40" alt="" aria-hidden="true" />
+            <b id="metal">0</b>
+          </div>
+          <div class="res-item" title="Espadas no suporte da carroça">
+            <img src="/ui/icon3d_rack.png" width="40" height="40" alt="" aria-hidden="true" />
+            <b id="rack">0</b>
+          </div>
+        </div>
+        <div id="weaponMedallion" class="weapon-float" title="Durabilidade da lâmina">
+          <img class="weapon-img" src="/ui/icon3d_sword.png" width="54" height="54" alt="" aria-hidden="true" />
+          <div class="weapon-meter">
+            <div class="life-bar dur-bar">
+              <div id="weaponBar" class="fill dur"></div>
+            </div>
+            <span id="weaponTxt">12</span>
+          </div>
+        </div>
       </div>
 
       <div id="toasts"></div>
       <div id="prompt"></div>
 
-      <!-- Menu Inicial / Opções e Convite (Estilo dos painéis do jogo, sem emojis) -->
+      <!-- Menu Inicial & Sub-tela de Pause Horizontal N64 ([Q] Expedição · Caravana · Opções [E]) -->
       <div id="startMenu">
-        <div class="panel menu-card">
-          <div class="menu-header">
-            <h1 class="menu-title">Forge &amp; Forward</h1>
-            <p id="menuSubtitle" class="menu-subtitle">Sobrevivência &amp; Escolta em Cooperativo 3D</p>
+        <!-- Tela Inicial (antes de começar a partida) -->
+        <div id="menuMain" class="menu-main">
+          <h1 class="game-title">Forge &amp; Forward</h1>
+          <p id="menuSubtitle" class="game-subtitle">Escolta cooperativa</p>
+
+          <nav class="menu-nav" aria-label="Menu principal">
+            <button id="btnPlay" class="menu-item" type="button">
+              <img class="menu-cursor" src="/ui/icon3d_sword.png" width="28" height="28" alt="" aria-hidden="true" />
+              <span class="n64-label">Jogar</span>
+            </button>
+            <button id="btnOpenCaravan" class="menu-item" type="button">
+              <img class="menu-cursor" src="/ui/icon3d_sword.png" width="28" height="28" alt="" aria-hidden="true" />
+              <span class="n64-label">Caravana</span>
+            </button>
+            <button id="btnOpenOptions" class="menu-item" type="button">
+              <img class="menu-cursor" src="/ui/icon3d_sword.png" width="28" height="28" alt="" aria-hidden="true" />
+              <span class="n64-label">Opções</span>
+            </button>
+          </nav>
+
+          <div class="controls-hint">
+            <b>WASD</b> Mover · <b>Shift</b> Correr · <b>Espaço</b> Pular · <b>Clique / F</b> Atacar · <b>E</b> Bigorna
+          </div>
+        </div>
+
+        <!-- Sub-tela Horizontal de Abas (5ª geração N64) -->
+        <div id="pauseShell" class="modal-box pause-shell hidden">
+          <div class="pause-tabs" role="tablist" aria-label="Menu de pausa">
+            <span class="tab-key" aria-hidden="true">Q</span>
+            <button type="button" class="tab-btn active" role="tab" data-tab="expedition" id="tabBtnExpedition">Expedição</button>
+            <button type="button" class="tab-btn" role="tab" data-tab="caravan" id="tabBtnCaravan">Caravana</button>
+            <button type="button" class="tab-btn" role="tab" data-tab="options" id="tabBtnOptions">Opções</button>
+            <span class="tab-key" aria-hidden="true">E</span>
           </div>
 
-          <div class="menu-body">
-            <!-- Nome do jogador -->
-            <div class="menu-field">
-              <label for="playerNameInput">Seu Nome de Herói</label>
-              <input type="text" id="playerNameInput" maxlength="16" placeholder="Herói" autocomplete="off" />
-            </div>
-
-            <!-- Seção de Convite / Sala -->
-            <div class="menu-section">
-              <div class="section-title">Convidar Amigos (Até 4 jogadores)</div>
-              <div class="invite-row">
-                <span id="menuRoomBadge" class="room-badge">#room-xxxx</span>
-                <button id="menuCopyLink" type="button" class="btn-action">Copiar Link</button>
-                <button id="menuNewRoom" type="button" class="btn-subtle" title="Criar nova sala aleatória">Nova Sala</button>
-              </div>
-              <p class="invite-note">Envie o link para amigos jogarem juntos na mesma caravana!</p>
-            </div>
-
-            <!-- Opções do Jogo -->
-            <div class="menu-section">
-              <div class="section-title">Opções de Jogo</div>
-              <div class="options-grid">
-                <div class="opt-row">
-                  <label for="sensSlider">Sensibilidade do Mouse</label>
-                  <div class="opt-control">
-                    <input type="range" id="sensSlider" min="0.4" max="2.5" step="0.1" value="1.0" />
-                    <span id="sensVal" class="val-badge">1.0x</span>
+          <!-- Aba 1: Expedição (relatório vivo + ações) -->
+          <div id="tabExpedition" class="tab-pane">
+            <div class="exp-layout">
+              <div class="exp-stats">
+                <div class="exp-dist-row">
+                  <div class="exp-metric">
+                    <span class="metric-label">Distância</span>
+                    <b id="pauseDist">0 m</b>
+                  </div>
+                  <div class="exp-metric">
+                    <span class="metric-label">Recorde</span>
+                    <b id="pauseRecord" class="is-record">0 m</b>
                   </div>
                 </div>
-                <div class="opt-row">
-                  <label for="fovSlider">Campo de Visão (FOV)</label>
-                  <div class="opt-control">
-                    <input type="range" id="fovSlider" min="45" max="75" step="1" value="50" />
-                    <span id="fovVal" class="val-badge">50°</span>
+                <div class="exp-grid">
+                  <div class="exp-item">
+                    <img src="/ui/icon3d_heart.png" width="30" height="30" alt="" aria-hidden="true" />
+                    <span class="exp-item-label">Herói</span>
+                    <b id="pauseHeroHp">100 / 100</b>
+                  </div>
+                  <div class="exp-item">
+                    <img src="/ui/icon3d_cart.png" width="34" height="34" alt="" aria-hidden="true" />
+                    <span class="exp-item-label">Carroça</span>
+                    <b id="pauseCartHp">100%</b>
+                  </div>
+                  <div class="exp-item">
+                    <img src="/ui/icon3d_sword.png" width="30" height="30" alt="" aria-hidden="true" />
+                    <span class="exp-item-label">Lâmina</span>
+                    <b id="pauseWeaponDur">12 / 12</b>
+                  </div>
+                  <div class="exp-item exp-pair">
+                    <span class="pair-entry">
+                      <img src="/ui/icon3d_metal.png" width="28" height="28" alt="" aria-hidden="true" />
+                      <b id="pauseMetal">0</b>
+                    </span>
+                    <span class="pair-entry">
+                      <img src="/ui/icon3d_rack.png" width="28" height="28" alt="" aria-hidden="true" />
+                      <b id="pauseRack">0</b>
+                    </span>
                   </div>
                 </div>
-                <div class="opt-row opt-checkbox">
-                  <label>
-                    <input type="checkbox" id="invertYCheck" />
-                    Inverter Eixo Y do Mouse
-                  </label>
-                </div>
-                <div class="opt-row opt-checkbox">
-                  <label>
-                    <input type="checkbox" id="soundCheck" checked />
-                    Efeitos Sonoros Ativados
-                  </label>
-                </div>
               </div>
-            </div>
 
-            <!-- Guia de Controles -->
-            <div class="menu-controls">
-              <span class="ctrl-pill"><b>WASD</b> Mover</span>
-              <span class="ctrl-pill"><b>Shift</b> Correr</span>
-              <span class="ctrl-pill"><b>Espaço</b> Pular</span>
-              <span class="ctrl-pill"><b>Mouse</b> Olhar</span>
-              <span class="ctrl-pill"><b>Clique / F</b> Atacar</span>
-              <span class="ctrl-pill"><b>E</b> Bigorna / Suporte</span>
+              <div class="exp-actions">
+                <button id="btnResume" class="menu-item compact" type="button">
+                  <img class="menu-cursor" src="/ui/icon3d_sword.png" width="24" height="24" alt="" aria-hidden="true" />
+                  <span class="n64-label">Continuar</span>
+                </button>
+                <button id="btnRestart" class="menu-item compact is-danger" type="button">
+                  <img class="menu-cursor" src="/ui/icon3d_sword.png" width="24" height="24" alt="" aria-hidden="true" />
+                  <span class="n64-label">Recomeçar</span>
+                </button>
+              </div>
             </div>
           </div>
 
-          <div class="menu-footer">
-            <button id="btnPlay" class="btn-play" type="button">JOGAR AGORA</button>
-            <button id="btnRestart" class="btn-restart hidden" type="button">Recomeçar Partida</button>
+          <!-- Aba 2: Caravana (retrato 3D do herói + sala/convite) -->
+          <div id="tabCaravan" class="tab-pane hidden">
+            <div class="caravan-layout">
+              <div class="caravan-hero">
+                <img src="/ui/icon3d_hero.png" class="hero-portrait" width="88" height="88" alt="" aria-hidden="true" />
+                <div class="caravan-name-field">
+                  <label for="playerNameInput" class="row-label">Herói</label>
+                  <input type="text" id="playerNameInput" class="name-input" maxlength="16" placeholder="Herói" autocomplete="off" />
+                </div>
+              </div>
+
+              <div class="caravan-room">
+                <span class="row-label">Sala</span>
+                <span id="menuRoomBadge" class="room-code">#room-xxxx</span>
+                <span id="roomInfo" class="room-count"></span>
+                <div class="actions-row">
+                  <button id="menuCopyLink" type="button" class="plain-btn">Copiar convite</button>
+                  <button id="menuNewRoom" type="button" class="plain-btn ghost">Nova sala</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Aba 3: Opções (controles secos de console) -->
+          <div id="tabOptions" class="tab-pane hidden">
+            <div class="opt-rows">
+              <div class="opt-row">
+                <span class="row-label">Sensibilidade</span>
+                <div class="stepper">
+                  <button type="button" id="sensDec" class="step-arrow" aria-label="Diminuir sensibilidade">◀</button>
+                  <span id="sensVal" class="step-val">1.0x</span>
+                  <button type="button" id="sensInc" class="step-arrow" aria-label="Aumentar sensibilidade">▶</button>
+                </div>
+              </div>
+              <div class="opt-row">
+                <span class="row-label">Campo de visão</span>
+                <div class="stepper">
+                  <button type="button" id="fovDec" class="step-arrow" aria-label="Diminuir FOV">◀</button>
+                  <span id="fovVal" class="step-val">50°</span>
+                  <button type="button" id="fovInc" class="step-arrow" aria-label="Aumentar FOV">▶</button>
+                </div>
+              </div>
+              <div class="opt-row">
+                <span class="row-label">Inverter eixo Y</span>
+                <button type="button" id="invertYToggle" class="toggle-btn">◀  Não  ▶</button>
+              </div>
+              <div class="opt-row">
+                <span class="row-label">Efeitos sonoros</span>
+                <button type="button" id="soundToggle" class="toggle-btn is-on">◀  Sim  ▶</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="pause-footer">
+            <div id="pauseControlsHint" class="controls-hint compact">
+              <b>WASD</b> Mover · <b>Shift</b> Correr · <b>Espaço</b> Pular · <b>Clique / F</b> Atacar · <b>E</b> Bigorna
+            </div>
+            <button id="pauseBackBtn" type="button" class="back-btn hidden">◀ Voltar</button>
           </div>
         </div>
       </div>
 
-      <div id="forge" class="panel hidden">
+      <div id="forge" class="modal-box hidden">
         <div id="forgeMenu">
-          <h2>Bigorna da Caravana</h2>
-          <button data-item="sword">[1] Forjar Espada <small>(3 metais)</small></button>
-          <button data-item="repair">[2] Reparar Carroça <small>(2 metais)</small></button>
-          <button id="forgeCancelBtn" type="button" class="btn-subtle">Sair da Bigorna (Esc)</button>
+          <h2>Bigorna</h2>
+          <button data-item="sword" class="forge-btn" type="button">
+            <img src="/ui/icon3d_sword.png" width="28" height="28" alt="" aria-hidden="true" />
+            <span>[1] Forjar espada <small>(3 metais)</small></span>
+          </button>
+          <button data-item="repair" class="forge-btn" type="button">
+            <img src="/ui/icon3d_cart.png" width="28" height="28" alt="" aria-hidden="true" />
+            <span>[2] Reparar carroça <small>(2 metais)</small></span>
+          </button>
+          <button id="forgeCancelBtn" type="button" class="back-btn">◀ Sair (Esc)</button>
         </div>
         <div id="forgeGame" class="hidden">
           <h2 id="forgeTitle"></h2>
           <div id="forgeBar"><div id="forgeZone"></div><div id="forgeMarker"></div></div>
-          <p>Clique ou pressione <b>Espaço</b> na zona brilhante — <span id="forgeHits"></span></p>
-          <button id="forgeGameCancelBtn" type="button" class="btn-subtle" style="margin-top: 8px;">Cancelar (Esc)</button>
+          <p>Clique ou pressione <b>Espaço</b> na zona quente — <span id="forgeHits"></span></p>
+          <button id="forgeGameCancelBtn" type="button" class="back-btn" style="margin-top: 10px;">◀ Cancelar (Esc)</button>
         </div>
       </div>
 
       <div id="overlay" class="hidden">
-        <div class="panel">
+        <div class="modal-box overlay-card">
           <h1 id="overlayTitle"></h1>
           <p id="overlayText"></p>
-          <button id="restart">Jogar Novamente</button>
+          <button id="restart" class="plain-btn is-primary" type="button">Jogar novamente</button>
         </div>
       </div>
 
-      <div id="pauseNotice" class="panel hidden">
-        <div class="pause-title">JOGO PAUSADO</div>
+      <div id="pauseNotice" class="modal-box hidden">
+        <div class="pause-title">Jogo pausado</div>
         <div id="pauseAuthor" class="pause-sub"></div>
       </div>
 
-      <div id="crosshair" class="hidden">+</div>
-      <div id="lockNotice" class="hidden">Clique na tela para mirar (Primeira Pessoa)</div>
-
-      <div id="help" class="panel">
-        <b>Mouse</b> olhar · <b>WASD</b> mover · <b>Shift</b> correr · <b>Espaço</b> pular · <b>Clique/F</b> atacar · <b>E</b> bigorna / suporte
-      </div>
+      <div id="crosshair" class="hidden" aria-hidden="true"></div>
+      <div id="lockNotice" class="hidden">Clique na tela para mirar</div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

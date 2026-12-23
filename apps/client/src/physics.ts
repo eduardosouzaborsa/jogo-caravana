@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { CART_HALF_X, CART_HALF_Z, CART_SPEED, OX_HALF_X, OX_HALF_Z, OX_OFFSET_Z, PLAYER_RADIUS, PLAYER_SPEED, PLAYER_SPRINT_SPEED, WALK_LIMIT_X, resolvePlayer } from '@forge/shared';
+import { CART_HALF_X, CART_HALF_Z, OX_HALF_X, OX_HALF_Z, OX_OFFSET_Z, PLAYER_RADIUS, PLAYER_SPEED, PLAYER_SPRINT_SPEED, resolvePlayer, roadCenterX } from '@forge/shared';
 
 /**
  * Local physics: a Rapier kinematic character controller for the local player,
@@ -22,13 +22,7 @@ export class LocalPhysics {
   private constructor() {
     this.world = new RAPIER.World({ x: 0, y: 0, z: 0 });
 
-    // road boundary walls (very long along Z)
-    const L = 100000;
-    for (const side of [-1, 1]) {
-      const wall = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(side * (WALK_LIMIT_X + 1), 1, 0));
-      this.world.createCollider(RAPIER.ColliderDesc.cuboid(1, 2, L), wall);
-    }
-
+    // Lateral road bounds along the winding curve are enforced deterministically by resolvePlayer().
     const mk = (hx: number, hz: number) => {
       const b = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, 1, 0));
       return this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 1, hz), b);
@@ -52,10 +46,11 @@ export class LocalPhysics {
     this.body.setTranslation({ x, y: 0.5, z }, true);
   }
 
-  /** Moves the cart colliders to the (predicted) cart position. Call once per frame before `move`. */
+  /** Moves the cart colliders to the (predicted) curved road position. Call once per frame before `move`. */
   syncCart(cartZ: number): void {
-    this.cartCollider.setTranslation({ x: 0, y: 1, z: cartZ });
-    this.oxCollider.setTranslation({ x: 0, y: 1, z: cartZ + OX_OFFSET_Z });
+    const oxZ = cartZ + OX_OFFSET_Z;
+    this.cartCollider.setTranslation({ x: roadCenterX(cartZ), y: 1, z: cartZ });
+    this.oxCollider.setTranslation({ x: roadCenterX(oxZ), y: 1, z: oxZ });
     this.world.step(); // refreshes the query pipeline
   }
 

@@ -11,15 +11,18 @@ import {
   anvilPos,
   dist2D,
   rackPos,
+  roadCenterX,
+  roadYaw,
   stepPlayer,
 } from '@forge/shared';
 import type { EnemyState, GameEvent, PlayerAnim, PlayerState, ServerWorldStatePacket } from '@forge/shared';
 import './style.css';
 import { ForgeGame, Hud, type GameOptions } from './hud';
-import { PAL, box, buildCart, buildEnemy, buildLoot, buildPlayer, buildSword, type CharacterModel } from './models';
+import { PAL, box, buildCart, loadCart, loadCaravanKit, loadEnemyKit, loadForestKit, loadRoadProps, loadZoneProps, buildEnemy, buildLoot, buildPlayer, buildSword, type CharacterModel } from './models';
+import { FirstPersonSwordRig, animateCharacter, type AnimView } from './anim';
 import { Network } from './net';
 import { LocalPhysics } from './physics';
-import { Stage } from './world';
+import { Stage, terrainHeight } from './world';
 import { Sfx } from './audio';
 
 /* ------------------------------- room / setup ------------------------------ */
@@ -60,75 +63,297 @@ function makeLabel(text: string): THREE.Sprite {
 
 /* ------------------------------- animation -------------------------------- */
 
-interface View {
-  model: CharacterModel;
-  phase: number;
-  attackT: number; // <0 inactive
-  lx: number;
-  lz: number;
-  moving: boolean;
-}
-
-function newView(model: CharacterModel, x: number, z: number): View {
-  return { model, phase: 0, attackT: -1, lx: x, lz: z, moving: false };
-}
-
-function animate(v: View, dt: number, now: number, anim: PlayerAnim | 'attackE', down = false): void {
-  const m = v.model;
-  if (v.moving) v.phase += dt * 11;
-  const swing = v.moving ? Math.sin(v.phase) * 0.8 : 0;
-  m.legR.rotation.x = swing;
-  m.legL.rotation.x = -swing;
-  m.armL.rotation.x = -swing * 0.7;
-  m.armR.rotation.x = swing * 0.7;
-  m.body.position.y = v.moving ? Math.abs(Math.sin(v.phase)) * 0.08 : Math.sin(now * 0.003) * 0.015;
-
-  const attacking = anim === 'attack' || anim === 'attackE';
-  if (attacking && v.attackT < 0) v.attackT = 0;
-  if (!attacking && v.attackT >= 1) v.attackT = -1;
-  if (v.attackT >= 0) {
-    v.attackT = Math.min(1.01, v.attackT + dt / ATTACK_ANIM_TIME);
-    const t = Math.min(1, v.attackT);
-    m.armR.rotation.x = -2.7 + 2.6 * Math.pow(t, 0.6);
-  }
-  if (anim === 'forge') m.armR.rotation.x = -1.3 + Math.sin(now * 0.014) * 0.7;
-  m.group.rotation.x = down ? -1.4 : 0;
-  m.group.position.y = down ? 0.35 : 0;
+function newView(model: CharacterModel, x: number, z: number): AnimView {
+  return { model, phase: 0, attackT: -1, flinchT: 0, lx: x, lz: z, moving: false };
 }
 
 /* --------------------------------- effects -------------------------------- */
 
 interface Particle {
-  mesh: THREE.Mesh;
+  sprite: THREE.Sprite;
   vel: THREE.Vector3;
   life: number;
+  maxLife: number;
+  gravity: number;
+  baseScale: number;
+  baseOpacity: number;
+  grow: number;
+}
+
+interface SlashArc {
+  mesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+  parent: THREE.Camera;
+  step: 0 | 1 | 2;
+}
+
+function makePuffTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 16;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(8, 8, 1.5, 8, 8, 7.5);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.95)');
+  grad.addColorStop(0.55, 'rgba(245, 240, 232, 0.65)');
+  grad.addColorStop(1.0, 'rgba(240, 232, 220, 0.0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 16, 16);
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  return tex;
+}
+
+function makeSparkTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 16;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(8, 8, 0.5, 8, 8, 7.5);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+  grad.addColorStop(0.35, 'rgba(255, 240, 180, 0.85)');
+  grad.addColorStop(1.0, 'rgba(255, 180, 80, 0.0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 16, 16);
+  // Crisp N64 4-point star glint
+  g.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  g.fillRect(7, 2, 2, 12);
+  g.fillRect(2, 7, 12, 2);
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  return tex;
+}
+
+function makeSlashTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 32;
+  const g = c.getContext('2d')!;
+  g.save();
+  // Tapered glowing cream-gold crescent arc
+  g.beginPath();
+  g.moveTo(4, 24);
+  g.quadraticCurveTo(32, -2, 60, 22);
+  g.quadraticCurveTo(32, 12, 4, 24);
+  g.closePath();
+  const grad = g.createLinearGradient(4, 22, 60, 22);
+  grad.addColorStop(0.0, 'rgba(255, 245, 200, 0.0)');
+  grad.addColorStop(0.35, 'rgba(255, 244, 190, 0.92)');
+  grad.addColorStop(0.75, 'rgba(255, 255, 245, 1.0)');
+  grad.addColorStop(1.0, 'rgba(255, 220, 140, 0.0)');
+  g.fillStyle = grad;
+  g.shadowColor = 'rgba(255, 228, 130, 0.95)';
+  g.shadowBlur = 6;
+  g.fill();
+  g.restore();
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  return tex;
 }
 
 class Effects {
   private list: Particle[] = [];
+  private slashes: SlashArc[] = [];
+  private puffTex = makePuffTexture();
+  private sparkTex = makeSparkTexture();
+  private slashGeo = new THREE.PlaneGeometry(0.95, 0.42);
+  private slashTex = makeSlashTexture();
+
   constructor(private scene: THREE.Scene) {}
+
+  private spawnSprite(
+    tex: THREE.Texture,
+    color: number,
+    x: number,
+    y: number,
+    z: number,
+    vel: THREE.Vector3,
+    life: number,
+    gravity: number,
+    baseScale: number,
+    baseOpacity: number,
+    additive: boolean,
+    grow = 0,
+  ): void {
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      color,
+      transparent: true,
+      opacity: baseOpacity,
+      depthWrite: false,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(x, y, z);
+    sprite.scale.setScalar(baseScale);
+    this.scene.add(sprite);
+    this.list.push({ sprite, vel, life, maxLife: life, gravity, baseScale, baseOpacity, grow });
+  }
+
   burst(x: number, z: number, color: number, n = 8, y = 1.2): void {
     for (let i = 0; i < n; i++) {
-      const mesh = box(0.14, 0.14, 0.14, color, x, y, z);
-      mesh.castShadow = false;
-      this.scene.add(mesh);
-      this.list.push({
-        mesh,
-        vel: new THREE.Vector3((Math.random() - 0.5) * 4, 2 + Math.random() * 3, (Math.random() - 0.5) * 4),
-        life: 0.5 + Math.random() * 0.3,
-      });
+      const life = 0.36 + Math.random() * 0.28;
+      this.spawnSprite(
+        this.sparkTex,
+        color,
+        x + (Math.random() - 0.5) * 0.2,
+        y + (Math.random() - 0.5) * 0.2,
+        z + (Math.random() - 0.5) * 0.2,
+        new THREE.Vector3((Math.random() - 0.5) * 4.2, 2.0 + Math.random() * 3.0, (Math.random() - 0.5) * 4.2),
+        life,
+        10.5,
+        0.28 + Math.random() * 0.16,
+        0.95,
+        true,
+      );
     }
   }
+
+  /** Soft 16x16 N64 dust puff sprites rising gently from cart wheels and ox hooves. */
+  dust(x: number, z: number, y = 0.12): void {
+    const life = 0.50 + Math.random() * 0.32;
+    this.spawnSprite(
+      this.puffTex,
+      0xd8b482,
+      x + (Math.random() - 0.5) * 0.24,
+      y,
+      z + (Math.random() - 0.5) * 0.24,
+      new THREE.Vector3((Math.random() - 0.5) * 0.28, 0.34 + Math.random() * 0.24, -0.35 - Math.random() * 0.25),
+      life,
+      0.1,
+      0.32 + Math.random() * 0.16,
+      0.52,
+      false,
+      0.42,
+    );
+  }
+
+  /** Soft painted smoke and glowing star embers rising from the cart's anvil while forging. */
+  anvilEmbers(cartZ: number, strike = false): void {
+    const ap = anvilPos(cartZ);
+    const ax = ap.x;
+    const ay = 1.62;
+    const az = ap.z;
+
+    if (strike || Math.random() < 0.65) {
+      const life = 0.65 + Math.random() * 0.35;
+      this.spawnSprite(
+        this.puffTex,
+        0x9ca2a8,
+        ax + (Math.random() - 0.5) * 0.26,
+        ay,
+        az + (Math.random() - 0.5) * 0.2,
+        new THREE.Vector3((Math.random() - 0.5) * 0.35, 0.65 + Math.random() * 0.4, (Math.random() - 0.5) * 0.35),
+        life,
+        -0.25,
+        0.34,
+        0.44,
+        false,
+        0.55,
+      );
+    }
+
+    const emberCount = strike ? 8 : 2;
+    for (let i = 0; i < emberCount; i++) {
+      const col = Math.random() < 0.45 ? 0xffdf66 : 0xff7b29;
+      const life = 0.38 + Math.random() * 0.34;
+      const spread = strike ? 2.1 : 0.7;
+      this.spawnSprite(
+        this.sparkTex,
+        col,
+        ax + (Math.random() - 0.5) * 0.3,
+        ay + 0.04,
+        az + (Math.random() - 0.5) * 0.22,
+        new THREE.Vector3(
+          (Math.random() - 0.5) * spread,
+          (strike ? 1.6 : 0.9) + Math.random() * 0.9,
+          (Math.random() - 0.5) * spread,
+        ),
+        life,
+        strike ? 3.8 : 0.4,
+        strike ? 0.26 : 0.18,
+        0.95,
+        true,
+      );
+    }
+  }
+
+  /** First-person glowing sword slash arc synced and oriented per combo step. */
+  slash(camera: THREE.Camera, comboStep: 0 | 1 | 2 = 0): void {
+    const mat = new THREE.MeshBasicMaterial({
+      map: this.slashTex,
+      transparent: true,
+      opacity: 0.92,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(this.slashGeo, mat);
+    if (comboStep === 1) {
+      mesh.position.set(-0.08, -0.02, -0.78);
+      mesh.rotation.set(0.08, 0.08, 0.38);
+      mesh.scale.set(-0.88, 0.82, 1);
+    } else if (comboStep === 2) {
+      mesh.position.set(0.0, 0.04, -0.76);
+      mesh.rotation.set(0.10, 0.0, -1.48);
+      mesh.scale.set(1.02, 0.96, 1);
+    } else {
+      mesh.position.set(0.08, -0.04, -0.78);
+      mesh.rotation.set(0.08, -0.08, -0.35);
+      mesh.scale.set(0.85, 0.80, 1);
+    }
+    mesh.renderOrder = 20;
+    camera.add(mesh);
+    this.slashes.push({ mesh, life: 0.17, maxLife: 0.17, parent: camera, step: comboStep });
+  }
+
   update(dt: number): void {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       p.life -= dt;
-      p.vel.y -= 12 * dt;
-      p.mesh.position.addScaledVector(p.vel, dt);
-      p.mesh.scale.setScalar(Math.max(0.01, p.life * 2));
       if (p.life <= 0) {
-        this.scene.remove(p.mesh);
+        this.scene.remove(p.sprite);
+        p.sprite.material.dispose();
         this.list.splice(i, 1);
+        continue;
+      }
+      const frac = p.life / p.maxLife;
+      const age = 1 - frac;
+      p.vel.y -= p.gravity * dt;
+      p.sprite.position.addScaledVector(p.vel, dt);
+      const scale = p.grow > 0 ? p.baseScale * (1 + age * p.grow) : p.baseScale * Math.max(0.15, frac);
+      p.sprite.scale.setScalar(scale);
+      p.sprite.material.opacity = p.baseOpacity * frac;
+    }
+
+    for (let i = this.slashes.length - 1; i >= 0; i--) {
+      const s = this.slashes[i];
+      s.life -= dt;
+      if (s.life <= 0) {
+        s.parent.remove(s.mesh);
+        (s.mesh.material as THREE.MeshBasicMaterial).dispose();
+        this.slashes.splice(i, 1);
+        continue;
+      }
+      const age = 1 - s.life / s.maxLife;
+      const mat = s.mesh.material as THREE.MeshBasicMaterial;
+      mat.opacity = 0.92 * (1 - age * age);
+      if (s.step === 1) {
+        s.mesh.rotation.z = 0.38 - age * 0.74;
+        s.mesh.position.x = -0.10 + age * 0.20;
+        s.mesh.scale.set(-(0.88 + age * 0.35), 0.82 + age * 0.25, 1);
+      } else if (s.step === 2) {
+        s.mesh.rotation.z = -1.48 + age * 0.48;
+        s.mesh.position.y = 0.08 - age * 0.22;
+        s.mesh.scale.set(1.05 + age * 0.38, 0.96 + age * 0.28, 1);
+      } else {
+        s.mesh.rotation.z = -0.35 + age * 0.72;
+        s.mesh.position.x = 0.12 - age * 0.18;
+        s.mesh.scale.set(0.85 + age * 0.35, 0.8 + age * 0.25, 1);
       }
     }
   }
@@ -142,7 +367,7 @@ async function main(): Promise<void> {
 
   const hud = new Hud();
   hud.setRoom(roomId, 1);
-  const physics = await LocalPhysics.create();
+  const [physics] = await Promise.all([LocalPhysics.create(), loadForestKit(), loadCaravanKit(), loadEnemyKit(), loadRoadProps(), loadZoneProps()]);
   const stage = new Stage(document.getElementById('game') as HTMLCanvasElement);
   const fx = new Effects(stage.scene);
 
@@ -150,12 +375,13 @@ async function main(): Promise<void> {
   hud.setMuted(sfx.muted);
   hud.onMuteToggle(() => sfx.toggleMute());
 
-  const cart = buildCart();
+  const cart = await loadCart();
   stage.scene.add(cart.group);
 
-  const playerViews = new Map<number, View & { label: THREE.Sprite; colorIndex: number }>();
-  const enemyViews = new Map<number, View>();
+  const playerViews = new Map<number, AnimView & { label: THREE.Sprite; colorIndex: number }>();
+  const enemyViews = new Map<number, AnimView & { flashT: number; lastHp: number; clonedMats: boolean }>();
   const lootViews = new Map<number, THREE.Group>();
+  const fpRig = new FirstPersonSwordRig();
 
   let myId = -1;
   let me: PlayerState | null = null;
@@ -172,7 +398,7 @@ async function main(): Promise<void> {
   let isGrounded = true;
   let attackTimer = 0;
   let attackCd = 0;
-  let localView: (View & { label: THREE.Sprite; colorIndex: number }) | null = null;
+  let localView: (AnimView & { label: THREE.Sprite; colorIndex: number }) | null = null;
   const pending: { seq: number; dx: number; dz: number; dt: number; sprint?: boolean }[] = [];
 
   // First-person viewmodel: clean, unobtrusive sword attached directly to camera
@@ -294,6 +520,10 @@ async function main(): Promise<void> {
         net.sendPause(paused);
       }
     },
+    () => {
+      sfx.unlock();
+      sfx.click();
+    },
   );
 
   hud.onMuteToggle(() => sfx.toggleMute());
@@ -309,6 +539,7 @@ async function main(): Promise<void> {
     (quality) => {
       sfx.unlock();
       sfx.anvil(quality);
+      fx.anvilEmbers(cartZ, true);
     },
     () => {
       // Retoma o mouse para a câmera automaticamente ao concluir ou sair da bigorna
@@ -326,6 +557,9 @@ async function main(): Promise<void> {
     switch (e.kind) {
       case 'hit':
         fx.burst(e.x, e.z, 0xfff1b0, 7);
+        for (const ev of enemyViews.values()) {
+          if (Math.hypot(ev.lx - e.x, ev.lz - e.z) <= 1.8) ev.flashT = 0.14;
+        }
         if (near) sfx.hit(vol);
         break;
       case 'cartHit':
@@ -381,6 +615,7 @@ async function main(): Promise<void> {
       return;
     }
     sfx.swing();
+    fpRig.startSwing();
     attackTimer = ATTACK_ANIM_TIME;
     attackCd = ATTACK_COOLDOWN;
   }
@@ -436,7 +671,12 @@ async function main(): Promise<void> {
         forge.close();
         return;
       }
+      if (hud.isMenuOpen && hud.handleMenuBack()) {
+        return;
+      }
       if (gameStarted) {
+        sfx.unlock();
+        sfx.click();
         if (hud.isMenuOpen) {
           hud.hideMenu();
           net.sendPause(false);
@@ -450,7 +690,25 @@ async function main(): Promise<void> {
         return;
       }
     }
-    if (hud.isMenuOpen || latest?.paused) return;
+    if (hud.isMenuOpen) {
+      const tag = document.activeElement?.tagName;
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+        if (ev.code === 'KeyQ') {
+          ev.preventDefault();
+          sfx.unlock();
+          hud.cyclePauseTab(-1);
+          return;
+        }
+        if (ev.code === 'KeyE') {
+          ev.preventDefault();
+          sfx.unlock();
+          hud.cyclePauseTab(1);
+          return;
+        }
+      }
+      return;
+    }
+    if (latest?.paused) return;
     if (forge.handleKey(ev.code)) {
       ev.preventDefault();
       return;
@@ -490,6 +748,7 @@ async function main(): Promise<void> {
     pitch -= ev.movementY * sens * invertYMult;
     // Clamp pitch between roughly -75 deg and +75 deg
     pitch = Math.max(-1.3, Math.min(1.3, pitch));
+    fpRig.addMouseSway(ev.movementX, ev.movementY);
   });
 
   /* ------------------------------- entity sync ------------------------------ */
@@ -524,7 +783,7 @@ async function main(): Promise<void> {
       g.position.z = p.z;
       g.rotation.y = lerpAngle(g.rotation.y, p.rotY, 0.3);
       if (v.model.weapon) v.model.weapon.visible = p.weaponDur > 0;
-      animate(v, dt, now, p.anim, p.hp <= 0);
+      animateCharacter(v, 'player', dt, now, p.anim, p.hp <= 0);
     }
     for (const [id, v] of playerViews) {
       if (!seen.has(id)) {
@@ -540,20 +799,56 @@ async function main(): Promise<void> {
       seenE.add(e.id);
       let v = enemyViews.get(e.id);
       if (!v) {
-        v = newView(buildEnemy(e.kind), e.x, e.z);
+        v = Object.assign(newView(buildEnemy(e.kind), e.x, e.z), { flashT: 0, lastHp: e.hp, clonedMats: false });
         v.model.group.position.set(e.x, 0, e.z);
         stage.scene.add(v.model.group);
         enemyViews.set(e.id, v);
+      } else if (e.hp < v.lastHp) {
+        v.flashT = 0.14;
+        v.flinchT = 1.0;
+        if (fpRig.isSwinging && dist2D(physics.position, e) < 4.4) {
+          fpRig.triggerHitstop();
+        }
       }
+      v.lastHp = e.hp;
+
+      // Classic N64 warm-white emissive hit-flash
+      if (v.flashT > 0) {
+        if (!v.clonedMats) {
+          v.model.group.traverse((obj) => {
+            if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+              if (obj.material.emissive.getHex() === 0x000000) {
+                obj.material = obj.material.clone();
+                obj.material.userData.flashable = true;
+              }
+            }
+          });
+          v.clonedMats = true;
+        }
+        v.flashT = Math.max(0, v.flashT - dt);
+        const k = (v.flashT / 0.14) * 1.35;
+        v.model.group.traverse((obj) => {
+          if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial && obj.material.userData.flashable) {
+            if (v!.flashT > 0) {
+              obj.material.emissive.setHex(0xffeedd);
+              obj.material.emissiveIntensity = k;
+            } else {
+              obj.material.emissive.setHex(0x000000);
+              obj.material.emissiveIntensity = 0;
+            }
+          }
+        });
+      }
+
       v.moving = Math.hypot(e.x - v.lx, e.z - v.lz) / Math.max(dt, 1e-3) > 0.5;
       v.lx = e.x;
       v.lz = e.z;
-      const groundY = Math.max(0, Math.min(1.2, (Math.abs(e.x) - 6.0) * 0.1));
+      const groundY = terrainHeight(e.x, e.z);
       v.model.group.position.x = e.x;
       v.model.group.position.y = groundY;
       v.model.group.position.z = e.z;
       v.model.group.rotation.y = lerpAngle(v.model.group.rotation.y, e.rotY, 0.25);
-      animate(v, dt, now, e.attacking ? 'attackE' : 'idle');
+      animateCharacter(v, e.kind, dt, now, e.attacking ? 'attackE' : 'idle', false);
     }
     for (const [id, v] of enemyViews) {
       if (!seenE.has(id)) {
@@ -587,6 +882,8 @@ async function main(): Promise<void> {
   /* -------------------------------- main loop ------------------------------- */
 
   let last = performance.now();
+  let dustTimer = 0;
+  let emberTimer = 0;
   function frame(): void {
     requestAnimationFrame(frame);
     const now = performance.now();
@@ -615,6 +912,7 @@ async function main(): Promise<void> {
       playerVy -= GRAVITY * dt;
       playerY += playerVy * dt;
       if (playerY <= 0) {
+        if (!isGrounded) fpRig.triggerLandDip();
         playerY = 0;
         playerVy = 0;
         isGrounded = true;
@@ -702,79 +1000,61 @@ async function main(): Promise<void> {
       g.visible = false;
     }
 
-    // First person weapon animation and dynamic organic bobbing
+    // First person weapon animation: 3-hit alternating combo, synced slash, sway & hitstop
     if (me && me.weaponDur > 0 && me.hp > 0 && !forge.isOpen) {
       fpWeapon.visible = true;
-
-      // Gentle organic sway (breathing when idle, step rhythm when moving)
-      const stepRate = isSprinting ? 0.015 : 0.01;
-      const bobX = moving ? Math.sin(now * stepRate) * (isSprinting ? 0.024 : 0.015) : Math.sin(now * 0.002) * 0.003;
-      const bobY = moving ? -Math.abs(Math.cos(now * stepRate)) * (isSprinting ? 0.022 : 0.012) : Math.cos(now * 0.0025) * 0.002;
-      const bobRotZ = moving ? Math.sin(now * stepRate) * (isSprinting ? 0.04 : 0.02) : 0;
-
-      let swingProgress = 0;
-      if (attackTimer > 0) {
-        swingProgress = Math.max(0, Math.min(1, (ATTACK_ANIM_TIME - attackTimer) / ATTACK_ANIM_TIME));
-      }
-
-      if (swingProgress > 0) {
-        const t = swingProgress;
-
-        if (t < 0.20) {
-          // Phase 1: Quick, crisp wind-up (pulling hilt back and raising tip ready to strike)
-          const p = t / 0.20;
-          const k = p * (2 - p); // easeOut
-          const posX = THREE.MathUtils.lerp(0.24, 0.28, k) + bobX;
-          const posY = THREE.MathUtils.lerp(-0.18, -0.06, k) + bobY;
-          const posZ = THREE.MathUtils.lerp(-0.40, -0.32, k);
-          const rotX = THREE.MathUtils.lerp(-0.35, -0.80, k);
-          const rotY = THREE.MathUtils.lerp(-0.20, 0.15, k);
-          const rotZ = THREE.MathUtils.lerp(0.18, 0.55, k) + bobRotZ;
-          fpWeapon.position.set(posX, posY, posZ);
-          fpWeapon.rotation.set(rotX, rotY, rotZ);
-        } else if (t < 0.60) {
-          // Phase 2: Snappy diagonal slash cutting cleanly across screen center
-          const p = (t - 0.20) / 0.40;
-          const k = p * p * (3 - 2 * p); // smoothstep
-          const fwdPush = Math.sin(p * Math.PI) * 0.14;
-          const posX = THREE.MathUtils.lerp(0.28, -0.16, k) + bobX * 0.3;
-          const posY = THREE.MathUtils.lerp(-0.06, -0.16, k);
-          const posZ = THREE.MathUtils.lerp(-0.32, -0.42, k) - fwdPush;
-          const rotX = THREE.MathUtils.lerp(-0.80, 0.45, k);
-          const rotY = THREE.MathUtils.lerp(0.15, -0.75, k);
-          const rotZ = THREE.MathUtils.lerp(0.55, -0.90, k);
-          fpWeapon.position.set(posX, posY, posZ);
-          fpWeapon.rotation.set(rotX, rotY, rotZ);
-        } else {
-          // Phase 3: Smooth return to guard stance
-          const p = (t - 0.60) / 0.40;
-          const k = 1 - Math.pow(1 - p, 3); // easeOutCubic
-          const posX = THREE.MathUtils.lerp(-0.16, 0.24, k) + bobX;
-          const posY = THREE.MathUtils.lerp(-0.16, -0.18, k) + bobY;
-          const posZ = THREE.MathUtils.lerp(-0.42, -0.40, k);
-          const rotX = THREE.MathUtils.lerp(0.45, -0.35, k);
-          const rotY = THREE.MathUtils.lerp(-0.75, -0.20, k);
-          const rotZ = THREE.MathUtils.lerp(-0.90, 0.18, k) + bobRotZ;
-          fpWeapon.position.set(posX, posY, posZ);
-          fpWeapon.rotation.set(rotX, rotY, rotZ);
-        }
-      } else {
-        // Resting guard stance: neatly positioned in the bottom-right corner, non-intrusive
-        fpWeapon.position.set(0.24 + bobX, -0.18 + bobY, -0.40);
-        fpWeapon.rotation.set(-0.35, -0.20, 0.18 + bobRotZ);
-      }
+      fpRig.update(fpWeapon, dt, now, moving, isSprinting, (step) => fx.slash(stage.camera, step));
     } else {
       fpWeapon.visible = false;
     }
 
-    // cart visuals
+    // cart visuals following the winding road
+    cart.group.position.x = roadCenterX(cartZ);
     cart.group.position.z = cartZ;
+    cart.group.rotation.y = roadYaw(cartZ);
     const moveRate = (latest?.phase === 'playing' && !latest?.paused) ? CART_SPEED : 0;
     for (const w of cart.wheels) w.rotation.x += (moveRate * dt) / 0.6;
     cart.ox.legs.forEach((l, i) => (l.rotation.x = moveRate ? Math.sin(now * 0.008 + (i % 2) * Math.PI) * 0.45 : 0));
     cart.ox.group.position.y = moveRate ? Math.abs(Math.sin(now * 0.008)) * 0.03 : 0;
     const rackN = latest?.rack.length ?? 0;
     cart.rackSwords.forEach((s, i) => (s.visible = i < rackN));
+
+    // Subtle wheel and ox-hoof dust particles while the cart moves
+    if (moveRate > 0) {
+      dustTimer -= dt;
+      if (dustTimer <= 0) {
+        dustTimer = 0.1;
+        const rearZ = cartZ - 1.25;
+        const frontZ = cartZ + 1.15;
+        const wz = Math.random() < 0.5 ? rearZ : frontZ;
+        const wcx = roadCenterX(wz);
+        fx.dust(wcx - 1.3, wz);
+        fx.dust(wcx + 1.3, wz);
+        const oxZ = cartZ + 3.4;
+        fx.dust(roadCenterX(oxZ) + (Math.random() - 0.5) * 0.6, oxZ);
+      }
+    }
+
+    // Subtle smoke and embers rising from the anvil when in use
+    const anvilActive = forge.isOpen || !!latest?.players.some((p) => p.anim === 'forge');
+    if (anvilActive) {
+      emberTimer -= dt;
+      if (emberTimer <= 0) {
+        emberTimer = 0.11;
+        fx.anvilEmbers(cartZ, false);
+      }
+    }
+
+    // Dynamic warm lantern & anvil glow compensating for dense shaded canopy tunnels
+    const d = stage.canopy;
+    const flicker = Math.sin(now * 0.007) * 0.25 + Math.sin(now * 0.019) * 0.12;
+    if (cart.lanternLight) {
+      cart.lanternLight.intensity = THREE.MathUtils.lerp(2.2, 6.2, d) + flicker;
+      cart.lanternLight.distance = THREE.MathUtils.lerp(10, 18, d);
+    }
+    if (cart.anvilGlow) {
+      cart.anvilGlow.intensity = THREE.MathUtils.lerp(1.8, 4.4, d) + (anvilActive ? 1.2 : 0) + flicker * 0.8;
+    }
 
     // HUD
     if (latest) {
@@ -800,6 +1080,8 @@ async function main(): Promise<void> {
     fx.update(dt);
     const targetFov = isSprinting ? settings.fov + 6 : settings.fov;
     stage.setFirstPerson(physics.position.x, physics.position.z, rotY, pitch, cartZ, dt, playerY, targetFov);
+    stage.camera.rotation.x += fpRig.cameraPitchKick;
+    stage.camera.rotation.z += fpRig.cameraRollKick;
     stage.render();
   }
   frame();

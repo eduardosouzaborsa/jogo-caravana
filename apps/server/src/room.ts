@@ -37,6 +37,8 @@ import {
   forgeQuality,
   rackPos,
   resolvePlayer,
+  roadCenterX,
+  roadHalfWidth,
   stepPlayer,
 } from '@forge/shared';
 import type {
@@ -146,9 +148,9 @@ export class Room {
   }
 
   private placeAtCart(p: ServerPlayer): void {
-    // spawn on alternating sides of the cart, well within the camera view
-    p.x = p.colorIndex % 2 === 0 ? 2.4 : -2.4;
+    // spawn on alternating sides of the cart along the curved road
     p.z = this.cartZ - 1.5 + (p.colorIndex >> 1) * 2.2;
+    p.x = roadCenterX(p.z) + (p.colorIndex % 2 === 0 ? 2.4 : -2.4);
     resolvePlayer(p, this.cartZ);
   }
 
@@ -352,12 +354,10 @@ export class Room {
     const kind = preferredKind || (Math.random() < 0.3 ? 'bandit' : 'goblin');
     // Wolves & Goblins flank from far sides or from behind; Ogres appear straight down the road from the forest edge
     const side = Math.random() < 0.5 ? -1 : 1;
-    let x = side * rand(12.0, 17.5);
     let ahead = Math.random() < 0.75;
 
     if (kind === 'ogre') {
       // Ogres emerge directly ahead from the verges
-      x = side * rand(7.0, 11.0);
       ahead = true;
     } else if (kind === 'wolf') {
       // Wolves ambush from flanks or from behind the caravan
@@ -365,7 +365,10 @@ export class Room {
     }
 
     const z = ahead ? this.cartZ + rand(10, 24) : this.cartZ - rand(5, 14);
-    const rotY = Math.atan2(-x, this.cartZ - z);
+    const rw = roadHalfWidth(z);
+    const offset = kind === 'ogre' ? side * (rw + rand(3.0, 6.5)) : side * (rw + rand(7.5, 13.0));
+    const x = roadCenterX(z) + offset;
+    const rotY = Math.atan2(roadCenterX(this.cartZ) - x, this.cartZ - z);
     const id = this.nextEntityId++;
     this.enemies.set(id, {
       id,
@@ -412,7 +415,7 @@ export class Room {
       const meters = currentMilestone * 250;
       this.events.push({
         kind: 'milestone',
-        x: 0,
+        x: r2(roadCenterX(this.cartZ)),
         z: this.cartZ,
         msg: `Marco alcançado: ${meters} metros percorridos! A estrada fica mais perigosa!`,
       });
@@ -464,7 +467,7 @@ export class Room {
 
         this.events.push({
           kind: 'info',
-          x: 0,
+          x: r2(roadCenterX(this.cartZ)),
           z: this.cartZ,
           msg: 'A horda ataca! Defendam a carroça!',
         });
@@ -499,7 +502,7 @@ export class Room {
         this.spawnTimer = rand(6, 10);
         this.events.push({
           kind: 'info',
-          x: 0,
+          x: r2(roadCenterX(this.cartZ)),
           z: this.cartZ,
           msg: 'A horda recuou! Aproveitem para forjar e reparar na bigorna.',
         });
@@ -510,7 +513,9 @@ export class Room {
     this.debrisTimer -= dt;
     if (this.debrisTimer <= 0) {
       this.debrisTimer = this.waveState === 'calm' ? rand(5, 8) : rand(9, 15);
-      this.spawnLoot(rand(-3.5, 3.5), this.cartZ + rand(18, 24), 1);
+      const lz = this.cartZ + rand(18, 24);
+      const rw = roadHalfWidth(lz);
+      this.spawnLoot(roadCenterX(lz) + rand(-(rw - 0.6), rw - 0.6), lz, 1);
     }
 
     // players
