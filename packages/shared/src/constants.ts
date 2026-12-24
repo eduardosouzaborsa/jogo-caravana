@@ -25,8 +25,8 @@ export const INTERACT_RANGE = 2.3;
 /** World bounds */
 export const ROAD_HALF_WIDTH = 4;
 export const WALK_LIMIT_X = 6.5;
-export const LEASH_BEHIND = 35;
-export const LEASH_AHEAD = 30;
+export const LEASH_BEHIND = 70;
+export const LEASH_AHEAD = 65;
 
 /** Players */
 export const PLAYER_SPEED = 5;
@@ -70,6 +70,9 @@ export const FORGE_HITS_REQUIRED = 3;
 export const FORGE_MIN_DURATION_MS = 1500;
 export const FORGE_MIN_QUALITY = 0.15;
 export const LOOT_PICKUP_RADIUS = 1.5;
+export const LOOT_DESPAWN_BEHIND = 60;
+export const LOOT_DESPAWN_AHEAD = 75;
+export const LOOT_MAX_ACTIVE = 48;
 
 export const ROOM_ID_PATTERN = /^[a-z0-9-]{3,24}$/i;
 export const PLAYER_COLORS = [0xd9534f, 0x4a90d9, 0xe8b830, 0x7bbf4a];

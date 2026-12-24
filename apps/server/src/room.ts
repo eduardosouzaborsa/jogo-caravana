@@ -15,6 +15,10 @@ import {
   FORGE_MIN_QUALITY,
   INTERACT_RANGE,
   KNOCKBACK,
+  LEASH_BEHIND,
+  LOOT_DESPAWN_AHEAD,
+  LOOT_DESPAWN_BEHIND,
+  LOOT_MAX_ACTIVE,
   LOOT_PICKUP_RADIUS,
   MAX_INPUT_DT,
   MAX_PLAYERS,
@@ -316,7 +320,7 @@ export class Room {
   /* -------------------------------- spawning ------------------------------- */
 
   private spawnLoot(x: number, z: number, value: number): void {
-    if (this.loot.size >= 24) return;
+    if (this.loot.size >= LOOT_MAX_ACTIVE) return;
     const id = this.nextEntityId++;
     this.loot.set(id, { id, x, z, value });
   }
@@ -513,7 +517,7 @@ export class Room {
     this.debrisTimer -= dt;
     if (this.debrisTimer <= 0) {
       this.debrisTimer = this.waveState === 'calm' ? rand(5, 8) : rand(9, 15);
-      const lz = this.cartZ + rand(18, 24);
+      const lz = this.cartZ + rand(22, 42);
       const rw = roadHalfWidth(lz);
       this.spawnLoot(roadCenterX(lz) + rand(-(rw - 0.6), rw - 0.6), lz, 1);
     }
@@ -554,7 +558,9 @@ export class Room {
     }
 
     // loot cleanup
-    for (const l of [...this.loot.values()]) if (l.z < this.cartZ - 14) this.loot.delete(l.id);
+    for (const l of [...this.loot.values()]) {
+      if (l.z < this.cartZ - LOOT_DESPAWN_BEHIND || l.z > this.cartZ + LOOT_DESPAWN_AHEAD) this.loot.delete(l.id);
+    }
 
     // enemies
     for (const e of [...this.enemies.values()]) this.updateEnemy(e, dt);
@@ -570,7 +576,7 @@ export class Room {
     const stats = ENEMY_STATS[e.kind];
     e.attackCd = Math.max(0, e.attackCd - dt);
     e.attackAnim = Math.max(0, e.attackAnim - dt);
-    if (e.z < this.cartZ - 40) {
+    if (e.z < this.cartZ - (LEASH_BEHIND + 15)) {
       this.enemies.delete(e.id);
       return;
     }
